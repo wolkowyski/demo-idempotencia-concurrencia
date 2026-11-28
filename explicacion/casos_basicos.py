@@ -16,6 +16,10 @@ import sys
 import threading
 import time
 
+# Box-drawing characters need UTF-8 even when Windows redirects the output (cp1252)
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+
 
 # ════════════════════════════════════════════════════════════════════════════════
 #  TEMA 9 · IDEMPOTENCIA Y DEDUPLICACIÓN

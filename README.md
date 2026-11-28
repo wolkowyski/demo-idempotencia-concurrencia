@@ -1,5 +1,11 @@
 # Demo · Idempotencia y control de concurrencia
 
+[![Demo](https://github.com/wolkowyski/demo-idempotencia-concurrencia/actions/workflows/demo.yml/badge.svg)](https://github.com/wolkowyski/demo-idempotencia-concurrencia/actions/workflows/demo.yml)
+[![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)](https://openjdk.org/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 TP de Investigación de Desarrollo de Software (UTN FRRe 2026), **Grupo 2**:
 
 - **Tema 9:** idempotencia y deduplicación
@@ -8,6 +14,8 @@ TP de Investigación de Desarrollo de Software (UTN FRRe 2026), **Grupo 2**:
 Una sola operación, `POST /reservas`, demuestra los dos temas. Los cinco casos de la presentación se corren con un script, y cada resultado se verifica con una consulta directa a PostgreSQL.
 
 La aplicación de estos conceptos en el sistema real está en el TPI, módulo M3: [`FRRe-DS/2026-02-TPI`](https://github.com/FRRe-DS/2026-02-TPI), clase `RegisterDriverLicenseService` (bloqueo pesimista del conductor, tabla `idempotency_records` y ETag/If-Match).
+
+> **Repositorio hermano:** [tp-investigacion-grupo2-ds](https://github.com/wolkowyski/tp-investigacion-grupo2-ds) explica los mismos temas por terminal, paso a paso, en Python y con SQLite.
 
 **Stack:** Java 21 · Spring Boot 3.5 · PostgreSQL 16 · Flyway · Docker Compose · header `Idempotency-Key` (draft IETF `draft-ietf-httpapi-idempotency-key-header`).
 
@@ -123,7 +131,7 @@ Si `./demo.sh` da *permission denied*, ejecutá `chmod +x demo.sh` o corré `bas
 
 ### Pruebas
 
-`demo.sh` es la batería de pruebas de integración del proyecto. Manda peticiones HTTP reales a la API levantada y, después de cada caso, verifica el resultado con consultas directas a PostgreSQL: **9 verificaciones en total**. Termina con código de salida `0` si pasan todas y `1` si alguna falla, así que también sirve en un pipeline de CI.
+`demo.sh` es la batería de pruebas de integración del proyecto. Manda peticiones HTTP reales a la API levantada y, después de cada caso, verifica el resultado con consultas directas a PostgreSQL: **9 verificaciones en total**. Termina con código de salida `0` si pasan todas y `1` si alguna falla, así que también sirve en un pipeline de CI: GitHub Actions levanta todo con Docker Compose y lo corre en cada push ([`.github/workflows/demo.yml`](.github/workflows/demo.yml)).
 
 ```bash
 ./demo.sh                                  # contra http://localhost:8080
@@ -292,3 +300,11 @@ Se configura con variables de entorno en `compose.yaml`:
 - IETF, *draft-ietf-httpapi-idempotency-key-header*
 - Stripe API, *Idempotent requests*
 - PostgreSQL 16, cap. 13.2 (aislamiento) y 13.3 (bloqueo explícito)
+
+## Licencia
+
+[MIT](LICENSE).
+
+---
+
+Parte del portafolio de [Braian Wolkowyski](https://github.com/wolkowyski).
