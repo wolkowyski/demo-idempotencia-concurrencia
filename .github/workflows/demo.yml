@@ -1,0 +1,32 @@
+name: Demo
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Levantar PostgreSQL y la API
+        run: docker compose up --build -d
+      - name: Esperar a que la API responda
+        run: |
+          for i in $(seq 1 90); do
+            if curl -s -o /dev/null http://localhost:8080/; then exit 0; fi
+            sleep 2
+          done
+          docker compose logs app
+          exit 1
+      - name: Correr los 5 casos (9 verificaciones contra PostgreSQL)
+        run: bash demo.sh
+      - name: Casos básicos en Python
+        run: python3 explicacion/casos_basicos.py
+      - name: Logs si algo falla
+        if: failure()
+        run: docker compose logs
+      - name: Apagar
+        if: always()
+        run: docker compose down -v
