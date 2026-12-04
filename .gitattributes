@@ -1,2 +1,6 @@
 # demo.sh tiene que conservar finales de línea LF aunque se clone en Windows.
 *.sh text eol=lf
+
+# Maven Wrapper: el script de Unix necesita LF y el de Windows CRLF.
+mvnw text eol=lf
+*.cmd text eol=crlf

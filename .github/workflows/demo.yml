@@ -6,10 +6,24 @@ on:
   pull_request:
 
 jobs:
-  demo:
+  tests:
+    name: Tests (JUnit + Testcontainers)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Los cinco casos contra PostgreSQL real
+        run: ./mvnw -B verify
+
+  demo:
+    name: Demo completa (Docker Compose + demo.sh)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
       - name: Levantar PostgreSQL y la API
         run: docker compose up --build -d
       - name: Esperar a que la API responda
