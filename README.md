@@ -254,6 +254,8 @@ Trabajo de Investigación del **Grupo 2** para **Desarrollo de Software**, Ingen
 - **Tema 9:** idempotencia y deduplicación
 - **Tema 10:** condiciones de carrera y control de concurrencia
 
+**Autor de este repositorio:** Braian Wolkowyski ([@wolkowyski](https://github.com/wolkowyski)), integrante del Grupo 2.
+
 La aplicación de estos conceptos en el sistema real de la cátedra está en el TPI, módulo M3: [`FRRe-DS/2026-02-TPI`](https://github.com/FRRe-DS/2026-02-TPI), clase `RegisterDriverLicenseService` (bloqueo pesimista del conductor, tabla `idempotency_records` y ETag/If-Match).
 
 > **Repositorio hermano:** [tp-investigacion-grupo2-ds](https://github.com/wolkowyski/tp-investigacion-grupo2-ds) explica los mismos temas por terminal, paso a paso, en Python y con SQLite.
