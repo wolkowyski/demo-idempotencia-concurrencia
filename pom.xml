@@ -13,7 +13,7 @@
 
     <groupId>ar.edu.utn.frre.grupo2</groupId>
     <artifactId>demo-idempotencia-concurrencia</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
     <name>demo-idempotencia-concurrencia</name>
     <description>TP de Investigación - Grupo 2 - Temas 9 y 10: idempotencia y control de concurrencia</description>
 
