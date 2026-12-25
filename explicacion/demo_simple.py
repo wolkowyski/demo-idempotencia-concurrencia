@@ -11,6 +11,7 @@ Se corre con:  docker compose run --rm simple-py
 """
 import hashlib
 import os
+import sys
 import threading
 import time
 from datetime import datetime
@@ -180,7 +181,12 @@ def titulo(texto):
     print(f"\n━━ {texto} ━━")
 
 
+fallas = 0
+
+
 def verificar(que, obtenido, esperado):
+    global fallas
+    fallas += obtenido != esperado
     marca = "✔" if obtenido == esperado else "✘"
     extra = "" if obtenido == esperado else f" (esperado {esperado})"
     print(f"  {marca} {que}: {obtenido}{extra}")
@@ -188,3 +194,4 @@ def verificar(que, obtenido, esperado):
 
 if __name__ == "__main__":
     main()
+    sys.exit(1 if fallas else 0)

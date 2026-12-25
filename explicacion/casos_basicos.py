@@ -297,7 +297,12 @@ def mostrar(respuestas, quienes, sangria="  "):
         print(f"{sangria}{quien} → {respuesta}")
 
 
+fallas = 0
+
+
 def verificar(que, obtenido, esperado):
+    global fallas
+    fallas += obtenido != esperado
     marca = "✔" if obtenido == esperado else "✘"
     extra = "" if obtenido == esperado else f" (esperado {esperado})"
     valor = "sí" if obtenido is True else obtenido
@@ -312,8 +317,11 @@ CASOS = {
 }
 
 if __name__ == "__main__":
-    elegidos = [int(a) for a in sys.argv[1:]] or list(CASOS)
-    for numero in elegidos:
+    elegidos = sys.argv[1:] or list(map(str, CASOS))
+    if not all(a in map(str, CASOS) for a in elegidos):
+        sys.exit(f"Los casos van del 1 al {len(CASOS)}.")
+    for numero in map(int, elegidos):
         tema, caso = CASOS[numero]
         print(f"\n━━ CASO {numero} · {tema} · {caso.__doc__} ━━")
         caso()
+    sys.exit(1 if fallas else 0)
