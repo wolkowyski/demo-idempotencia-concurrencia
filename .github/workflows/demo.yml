@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   tests:
     name: Tests (JUnit + Testcontainers)
@@ -25,19 +28,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Levantar PostgreSQL y la API
-        run: docker compose up --build -d
-      - name: Esperar a que la API responda
-        run: |
-          for i in $(seq 1 90); do
-            if curl -s -o /dev/null http://localhost:8080/; then exit 0; fi
-            sleep 2
-          done
-          docker compose logs app
-          exit 1
+        run: docker compose up --build --wait
       - name: Correr los 5 casos (9 verificaciones contra PostgreSQL)
         run: bash demo.sh
       - name: Casos básicos en Python
-        run: python3 explicacion/casos_basicos.py
+        run: docker compose run --rm casos
+      - name: Demo simple en Java
+        run: docker compose run --rm simple
+      - name: Demo simple en Python
+        run: docker compose run --rm simple-py
       - name: Logs si algo falla
         if: failure()
         run: docker compose logs
