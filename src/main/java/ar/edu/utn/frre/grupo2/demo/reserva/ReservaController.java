@@ -9,12 +9,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Los dos endpoints de la demo:
  *   POST /reservas          → versión corregida (casos 1, 2, 3 y 5)
  *   POST /ingenuo/reservas  → versión ingenua   (caso 4)
+ * El caso 6 usa los dos con ?ventanaMs=0, sin la pausa que agranda la carrera.
  */
 @RestController
 public class ReservaController {
@@ -32,6 +34,7 @@ public class ReservaController {
     @PostMapping("/reservas")
     public ResponseEntity<String> reservar(
             @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestParam(defaultValue = "${demo.ventana-carrera-ms}") long ventanaMs,
             @RequestBody ReservaRequest pedido) {
 
         // TEMA 9: en un POST la clave es obligatoria (draft IETF Idempotency-Key)
@@ -44,13 +47,16 @@ public class ReservaController {
         }
         pedido.validar();
 
-        return responder(corregida.reservar(clave, pedido));
+        return responder(corregida.reservar(clave, pedido, ventanaMs));
     }
 
     @PostMapping("/ingenuo/reservas")
-    public ResponseEntity<String> reservarIngenuo(@RequestBody ReservaRequest pedido) {
+    public ResponseEntity<String> reservarIngenuo(
+            @RequestParam(defaultValue = "${demo.ventana-carrera-ms}") long ventanaMs,
+            @RequestBody ReservaRequest pedido) {
+
         pedido.validar();
-        return responder(ingenua.reservar(pedido));
+        return responder(ingenua.reservar(pedido, ventanaMs));
     }
 
     /** "Idempotent-Replayed: true" avisa que la respuesta es la guardada (convención de Stripe). */

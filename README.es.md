@@ -11,9 +11,9 @@
 
 Una API de reservas que no duplica cuando el cliente reintenta y no asigna el mismo conductor a dos clientes que lo piden en el mismo momento. Usa el header `Idempotency-Key`, `SELECT … FOR UPDATE` y restricciones `UNIQUE` sobre un PostgreSQL real.
 
-![Dos clientes reservan al mismo conductor a la vez: la versión ingenua crea dos reservas, la corregida responde 201 y 409](docs/img/demo-panel.webp)
+![Repetición en cámara lenta vista desde arriba: sin bloqueo, dos autos terminan en el mismo lugar; con bloqueo, el segundo espera en la barrera y se va con un 409](docs/img/panel-es.webp)
 
-*Casos 4 y 5 en el panel, grabados con la API corriendo.*
+*Casos 4, 5 y 6 en el panel, grabados con la API corriendo. Cada auto es una petición, y el lugar para estacionar es el conductor a las 18:00.*
 
 ## Los dos problemas
 
@@ -36,9 +36,9 @@ cd demo-idempotencia-concurrencia
 docker compose up --build --wait
 ```
 
-Abrí **http://localhost:8080**, elegí un caso y tocá **Ejecutar**. `bash demo.sh` corre los cinco casos en la terminal, y `docker compose down -v` apaga todo y borra la base.
+Abrí **http://localhost:8080**, elegí un caso y ejecutalo. `bash demo.sh` corre los casos 1 a 5 en la terminal, y `docker compose down -v` apaga todo y borra la base.
 
-## Los cinco casos
+## Los seis casos
 
 | Caso | Qué se manda | Resultado |
 |---|---|---|
@@ -47,12 +47,24 @@ Abrí **http://localhost:8080**, elegí un caso y tocá **Ejecutar**. `bash demo
 | 3. Clave reusada | Misma clave, otro conductor | `422`, no se crea nada |
 | 4. Versión ingenua | 2 clientes, mismo conductor y horario, en `POST /ingenuo/reservas` | El bug: los dos reciben `201` y el conductor queda reservado dos veces |
 | 5. Versión corregida | La misma carrera en `POST /reservas` | Un `201` y un `409`, 1 reserva |
+| 6. Sin la pausa | 100 carreras sin la pausa artificial, con 0 a 5 ms entre las dos peticiones | La ingenua duplica cuando llegan a 1 ms o menos, aproximadamente; la corregida, nunca |
 
 La versión ingenua también es `@Transactional`. Una transacción en `READ COMMITTED`, el nivel por defecto de PostgreSQL, no evita la carrera.
 
-<img src="docs/img/case-2-timeline.png" width="560" alt="Línea de tiempo del caso 2: diez barras, una petición crea la reserva y nueve reciben la respuesta guardada">
+## El panel
 
-*Caso 2 en el panel. La petición 2 crea la reserva; la 1 y las 3 a 6 terminan enseguida porque esperaban en el `UNIQUE (clave)`. Las barras rayadas son peticiones en cola en el navegador, que abre seis conexiones a la vez; `demo.sh` manda las diez juntas.*
+![Caso 2 desde arriba: un auto tiene al conductor, cinco esperan en la barrera del UNIQUE y cuatro todavía no salieron](docs/img/case-2-es.png)
+
+*Caso 2. Un intento hace el trabajo, cinco esperan su commit en la barrera del `UNIQUE (clave)` y cuatro siguen en la cola del navegador, que abre seis conexiones a la vez. `demo.sh` manda los diez juntos.*
+
+Una corrida dura unos 300 ms, demasiado rápido para seguirla, así que el panel la repite en cámara lenta. La API mide cada paso y manda los tiempos en el header estándar `Server-Timing`, y esos son los tiempos que usa la repetición. Lo único agregado es el viaje entre un punto y otro.
+
+- La barra y la lista de pasos llevan la escena a cualquier momento.
+- La línea de tiempo muestra la misma corrida a escala: cuánto trabajó y cuánto esperó cada petición.
+- Al elegir una petición se ven los pasos por los que pasó, con su SQL, el mensaje y la respuesta.
+- "Probar a mano" arma cualquier otra petición y manda hasta diez copias a la vez.
+
+Está en español y en inglés, se maneja con el teclado y desde un teléfono, y es HTML, CSS y JavaScript sin dependencias.
 
 ## Cómo funciona
 
@@ -103,7 +115,7 @@ Los errores son `application/problem+json` (RFC 9457).
 ## Pruebas
 
 ```bash
-./mvnw verify    # 19 tests; necesita Java 21 y Docker
+./mvnw verify    # 22 tests; necesita Java 21 y Docker
 bash demo.sh     # 9 verificaciones contra la demo levantada, con curl y psql
 ```
 
@@ -114,7 +126,7 @@ Los [tests de JUnit](src/test/java/ar/edu/utn/frre/grupo2/demo/ReservationFlowTe
 | Variable | Valor por defecto | Qué controla |
 |---|---|---|
 | `DB_URL`, `DB_USER`, `DB_PASSWORD` | base local de la demo | Conexión a PostgreSQL |
-| `VENTANA_CARRERA_MS` | `300` | Pausa entre la verificación y el insert |
+| `VENTANA_CARRERA_MS` | `300` | Pausa entre la verificación y el insert, hasta 2000. `?ventanaMs=` la cambia para una petición |
 | `LOCK_TIMEOUT_MS` | `5000` | Espera máxima por un lock antes de responder `409` |
 | `IDEMPOTENCIA_TTL_HORAS` | `24` | Cuánto se conservan las claves |
 | `IDEMPOTENCIA_PURGA_MS` | `3600000` | Tiempo entre purgas |
@@ -126,19 +138,19 @@ Cada release publica la API como `ghcr.io/wolkowyski/demo-idempotencia-concurren
 ```
 src/main/java/…/demo/
 ├── reserva/      controller y las dos versiones del servicio, corregida e ingenua
-└── soporte/      errores problem+json, purga de claves y endpoints del panel
+└── soporte/      errores problem+json, tiempos por paso, purga de claves y endpoints del panel
 src/main/resources/
 ├── db/migration/ tablas, restricciones UNIQUE y conductores de prueba
-└── static/       el panel, un solo HTML sin dependencias
+└── static/       el panel: casos, textos en los dos idiomas, escena y estilos
 explicacion/      material para la teoría: guía de estudio y scripts sueltos
-demo.sh           los cinco casos en la terminal
+demo.sh           los casos 1 a 5 en la terminal
 ```
 
 [`explicacion/`](explicacion/README.md) tiene diez ejemplos cortos de la teoría en Python, la misma demo en un solo archivo de Java o Python, y una guía de dónde está cada concepto en el código.
 
 ## Decisiones y límites
 
-- **La ventana de carrera está agrandada a propósito.** En un sistema real dura microsegundos y la doble asignación aparece de vez en cuando. La pausa de 300 ms hace que el caso 4 falle siempre. La versión corregida tiene la misma pausa, con el lock tomado.
+- **La ventana de carrera está agrandada a propósito.** La pausa de 300 ms hace que el caso 4 falle siempre, y la versión corregida tiene la misma pausa, con el lock tomado. El caso 6 la saca: en la máquina de estas grabaciones la ventana fue de alrededor de 1 ms, así que el bug depende de qué tan juntas lleguen las peticiones.
 - **Las peticiones que esperan ocupan una conexión.** Las reservas de un mismo conductor se procesan de a una, así que una cola lo bastante larga termina en `409` cuando vence `LOCK_TIMEOUT_MS`.
 - **Los horarios son exactos.** 18:00 y 18:01 son horarios distintos, no se tiene en cuenta la duración del viaje y `fechaHora` no lleva zona horaria.
 - **Es una demo, no un servicio.** No hay autenticación, así que las claves no se combinan con la identidad del cliente, como sugiere la sección 5 del draft, y `POST /demo/reset` vacía las tablas. Compose publica los puertos solo en localhost.
@@ -157,3 +169,5 @@ Fuentes: [draft de la IETF *The Idempotency-Key HTTP Header Field*](https://data
 ## Licencia
 
 [MIT](LICENSE) © 2026 Grupo 2, Desarrollo de Software, UTN FRRe
+
+La letra del panel, Overpass, tiene [SIL Open Font License](src/main/resources/static/fonts/OFL.txt).

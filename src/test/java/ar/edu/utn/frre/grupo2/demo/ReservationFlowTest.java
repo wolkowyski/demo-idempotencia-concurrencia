@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * The five cases of the demo (the same ones demo.sh and the panel run), as JUnit tests
+ * Cases 1 to 5 of the demo (the same ones demo.sh and the panel run), as JUnit tests
  * against the real API and a real PostgreSQL started by Testcontainers.
  * Every case is checked twice: through the HTTP responses and with a direct query to the database.
  */
@@ -122,6 +122,44 @@ class ReservationFlowTest {
 
         assertThat(responses).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(201, 409);
         assertThat(reservationsFor(5)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Server-Timing separa la espera del trabajo: el 409 esperó al conductor y el 201 no")
+    void serverTimingShowsWhoWaited() throws Exception {
+        List<HttpResponse<String>> responses = simultaneously(2, i -> post("/reservas", "tiempos-cliente-" + i, body(101 + i, 5)));
+
+        for (HttpResponse<String> response : responses) {
+            String steps = String.join(", ", response.headers().allValues("Server-Timing"));
+            double waited = Double.parseDouble(steps.replaceAll(".*conductor;dur=([\\d.]+).*", "$1"));
+            if (response.statusCode() == 201) {
+                assertThat(steps).containsSubsequence("clave", "conductor", "verificar", "pausa", "crear", "guardar");
+                assertThat(waited).isLessThan(150);
+            } else {
+                assertThat(steps).contains("verificar").doesNotContain("crear");
+                assertThat(waited).isGreaterThan(150);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Sin la pausa la versión corregida tampoco duplica: 10 carreras, 10 reservas")
+    void fixedVersionDoesNotDependOnThePause() throws Exception {
+        for (int driver = 1; driver <= 10; driver++) {
+            int id = driver;
+            simultaneously(2, i -> post("/reservas?ventanaMs=0", "sin-pausa-" + id + "-" + i, body(101 + i, id)));
+        }
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM reservas", Integer.class)).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("ventanaMs cambia la pausa de una petición; si no es un número responde 400")
+    void raceWindowCanBeChangedPerRequest() throws Exception {
+        String steps = String.join(", ", post("/reservas?ventanaMs=0", "sin-la-pausa", body(42, 7)).headers().allValues("Server-Timing"));
+
+        assertThat(Double.parseDouble(steps.replaceAll(".*pausa;dur=([\\d.]+).*", "$1"))).isLessThan(100);
+        assertThat(post("/reservas?ventanaMs=mucho", "ventana-invalida", body(42, 8)).statusCode()).isEqualTo(400);
     }
 
     @Test
