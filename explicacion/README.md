@@ -66,6 +66,7 @@ Orden sugerido para abrirlo: `V1__esquema.sql`, `ReservaController.java`, `Reser
 | 3. Clave reusada | Paso 1: la clave existe, pero `hash.equals(...)` da falso porque cambió el conductor: `ProblemaHttp.claveReusada()` responde 422 |
 | 4. Versión ingenua | `ReservaIngenuaService`: los dos clientes hacen el `SELECT EXISTS` (check), los dos ven "libre", los dos esperan la pausa y los dos hacen el `INSERT` (act). No hay `UNIQUE` que los frene |
 | 5. Versión corregida | Paso 2: el `SELECT … FOR UPDATE` deja pasar a uno solo. El segundo espera el lock y, cuando entra, el paso 3 ya ve la reserva del primero: `ProblemaHttp.conductorOcupado()` responde 409 |
+| 6. Sin la pausa | Los mismos dos servicios con `?ventanaMs=0`: entre el check y el insert queda solo lo que tardan las consultas. La ingenua duplica si la segunda petición llega dentro de ese tiempo; la corregida no, porque el lock no depende de la pausa |
 
 ## Dónde está cada concepto
 
@@ -80,11 +81,12 @@ Orden sugerido para abrirlo: `V1__esquema.sql`, `ReservaController.java`, `Reser
 | Vencimiento de las claves (24 h) | `soporte/PurgaIdempotencia.java` |
 | Respuestas `problem+json` | `soporte/ProblemaHttp.java` y `soporte/ManejadorErrores.java` |
 | `lock_timeout` | `application.yml` (`connection-init-sql`) |
-| Panel visual | `resources/static/index.html` y `soporte/PanelController.java` |
+| Tiempo de cada paso (`Server-Timing`) | `soporte/Cronometro.java` |
+| Panel visual | `resources/static/`: casos en `casos.js`, repetición en `escena.js`; endpoints en `soporte/PanelController.java` |
 
 ## Probar a mano
 
-La pestaña "Petición manual" del panel arma una petición, la repite, le cambia el body o le quita la clave. Con `curl`:
+"Probar a mano", en el panel, arma una petición, la repite, le cambia los datos, le quita la clave o manda varias copias juntas. Con `curl`:
 
 ```bash
 curl -i -X POST http://localhost:8080/reservas \
