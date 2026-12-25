@@ -1,13 +1,19 @@
 package ar.edu.utn.frre.grupo2.demo;
 
+import ar.edu.utn.frre.grupo2.demo.soporte.PurgaIdempotencia;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -25,13 +31,14 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The five cases of the demo (the same ones demo.sh and the panel run), as JUnit tests
  * against the real API and a real PostgreSQL started by Testcontainers.
  * Every case is checked twice: through the HTTP responses and with a direct query to the database.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "LOCK_TIMEOUT_MS=2000")
 @Testcontainers
 class ReservationFlowTest {
 
@@ -46,6 +53,12 @@ class ReservationFlowTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    PlatformTransactionManager transactions;
+
+    @Autowired
+    PurgaIdempotencia purge;
 
     private final HttpClient http = HttpClient.newHttpClient();
 
@@ -123,6 +136,94 @@ class ReservationFlowTest {
     void unknownDriverIsNotFound() throws Exception {
         assertThat(post("/reservas", "clave-conductor-99", body(42, 99)).statusCode()).isEqualTo(404);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM idempotency_records", Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("Una operación rechazada no gasta la clave: el reintento se procesa de nuevo")
+    void rejectedRequestDoesNotUseUpTheKey() throws Exception {
+        post("/reservas", "clave-del-primero", body(101, 8));
+        assertThat(post("/reservas", "clave-del-segundo", body(102, 8)).statusCode()).isEqualTo(409);
+
+        jdbc.update("DELETE FROM reservas WHERE conductor_id = 8");
+        HttpResponse<String> retry = post("/reservas", "clave-del-segundo", body(102, 8));
+
+        assertThat(retry.statusCode()).isEqualTo(201);
+        assertThat(replayed(retry)).isFalse();
+    }
+
+    @Test
+    @DisplayName("La purga borra solo las claves vencidas")
+    void purgeDeletesOnlyExpiredKeys() throws Exception {
+        post("/reservas", "clave-vencida", body(42, 7));
+        post("/reservas", "clave-vigente", body(42, 8));
+        jdbc.update("UPDATE idempotency_records SET creado_en = now() - interval '25 hours' WHERE clave = 'clave-vencida'");
+
+        purge.purgar();
+
+        assertThat(jdbc.queryForList("SELECT clave FROM idempotency_records", String.class)).containsExactly("clave-vigente");
+    }
+
+    @Test
+    @DisplayName("Si el conductor sigue bloqueado al vencer lock_timeout responde 409, sin culpar a la clave")
+    void lockTimeoutIsAConflict() throws Exception {
+        HttpResponse<String> response = new TransactionTemplate(transactions).execute(tx -> {
+            jdbc.queryForList("SELECT id FROM conductores WHERE id = 9 FOR UPDATE");
+            try {
+                return post("/reservas", "clave-que-espera", body(42, 9));
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+
+        assertThat(response.statusCode()).isEqualTo(409);
+        assertThat(response.body()).contains("Petición en curso");
+        assertThat(reservationsFor(9)).isZero();
+    }
+
+    @Test
+    @DisplayName("UNIQUE (conductor_id, fecha_hora) rechaza el duplicado aunque nadie tome el lock")
+    void uniqueConstraintIsTheSafetyNet() {
+        String insert = "INSERT INTO reservas (cliente_id, conductor_id, fecha_hora) VALUES (?, 10, '2026-11-12 18:00')";
+        jdbc.update(insert, 101);
+
+        assertThatThrownBy(() -> jdbc.update(insert, 102)).isInstanceOf(DuplicateKeyException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"corta", "clave con espacios", "clave/con/barras"})
+    @DisplayName("Una Idempotency-Key con formato inválido responde 400")
+    void malformedKeyIsRejected(String key) throws Exception {
+        assertThat(post("/reservas", key, body(42, 7)).statusCode()).isEqualTo(400);
+        assertThat(reservationsFor(7)).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "no es JSON",
+            """
+            {"clienteId": 42, "conductorId": 7}""",
+            """
+            {"clienteId": 42, "conductorId": 7.9, "fechaHora": "2026-11-12T18:00:00"}""",
+            """
+            {"clienteId": 42, "conductorId": 7, "fechaHora": "+300000-01-01T00:00:00"}"""})
+    @DisplayName("Un body inválido responde 400 y no reserva nada")
+    void invalidBodyIsRejected(String json) throws Exception {
+        HttpResponse<String> response = post("/reservas", "clave-body-invalido", json);
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("Body inválido");
+        assertThat(reservationsFor(7)).isZero();
+    }
+
+    @Test
+    @DisplayName("Los errores de Spring también salen como problem+json")
+    void frameworkErrorsAreProblemJson() throws Exception {
+        HttpResponse<String> response = http.send(
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/reservas")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).isEqualTo(405);
+        assertThat(response.headers().firstValue("Content-Type")).contains("application/problem+json");
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────

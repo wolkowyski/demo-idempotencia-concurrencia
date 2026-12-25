@@ -39,7 +39,7 @@ public class ReservaController {
             throw ProblemaHttp.claveFaltante();                                 // → 400
         }
         String clave = idempotencyKey.strip().replace("\"", "");   // el draft la manda entre comillas
-        if (clave.length() < 8 || clave.length() > 255) {
+        if (!clave.matches("[\\w.:-]{8,255}")) {
             throw ProblemaHttp.claveInvalida();                                 // → 400
         }
         pedido.validar();
