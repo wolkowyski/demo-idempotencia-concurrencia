@@ -1,9 +1,9 @@
 package ar.edu.utn.frre.grupo2.demo.reserva;
 
+import ar.edu.utn.frre.grupo2.demo.soporte.Cronometro;
 import ar.edu.utn.frre.grupo2.demo.soporte.Pausa;
 import ar.edu.utn.frre.grupo2.demo.soporte.ProblemaHttp;
 import ar.edu.utn.frre.grupo2.demo.soporte.Resultado;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,15 +27,16 @@ import java.util.Map;
 public class ReservaService {
 
     private final JdbcTemplate jdbc;
-    private final long ventanaDeCarreraMs;
+    private final Cronometro cronometro;
 
-    public ReservaService(JdbcTemplate jdbc, @Value("${demo.ventana-carrera-ms}") long ventanaDeCarreraMs) {
+    public ReservaService(JdbcTemplate jdbc, Cronometro cronometro) {
         this.jdbc = jdbc;
-        this.ventanaDeCarreraMs = ventanaDeCarreraMs;
+        this.cronometro = cronometro;
     }
 
     @Transactional
-    public Resultado reservar(String clave, ReservaRequest pedido) {
+    public Resultado reservar(String clave, ReservaRequest pedido, long ventanaMs) {
+        cronometro.empezar();
 
         // ── PASO 1 · TEMA 9: registrar la clave de idempotencia ────────────────────
         // clave tiene una restricción UNIQUE. Si otra petición con la MISMA clave
@@ -48,6 +49,7 @@ public class ReservaService {
                 VALUES (?, ?, 'EN_CURSO')
                 ON CONFLICT (clave) DO NOTHING
                 """, clave, hash);
+        cronometro.paso("clave");
 
         if (insertadas == 0) {
             // La clave ya existía: es un reintento.
@@ -65,6 +67,7 @@ public class ReservaService {
         // Si otra transacción ya tiene el lock de este conductor, esta ESPERA acá.
         List<Long> conductor = jdbc.queryForList(
                 "SELECT id FROM conductores WHERE id = ? FOR UPDATE", Long.class, pedido.conductorId());
+        cronometro.paso("conductor");
         if (conductor.isEmpty()) {
             throw ProblemaHttp.conductorInexistente(pedido.conductorId());     // → 404
         }
@@ -73,11 +76,13 @@ public class ReservaService {
         Boolean ocupado = jdbc.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM reservas WHERE conductor_id = ? AND fecha_hora = ?)",
                 Boolean.class, pedido.conductorId(), pedido.fechaHora());
+        cronometro.paso("verificar");
         if (Boolean.TRUE.equals(ocupado)) {
             throw ProblemaHttp.conductorOcupado();                              // CASO 5 → 409
         }
 
-        Pausa.de(ventanaDeCarreraMs);   // misma pausa que la versión ingenua: acá no hace daño
+        Pausa.de(ventanaMs);   // misma pausa que la versión ingenua: acá no hace daño
+        cronometro.paso("pausa");
 
         // ── PASO 4 · TEMA 10: ACT. UNIQUE (conductor_id, fecha_hora) es la red de seguridad
         Long id = jdbc.queryForObject("""
@@ -85,6 +90,7 @@ public class ReservaService {
                 VALUES (?, ?, ?)
                 RETURNING id
                 """, Long.class, pedido.clienteId(), pedido.conductorId(), pedido.fechaHora());
+        cronometro.paso("crear");
 
         // ── PASO 5 · TEMA 9: guardar la respuesta para los futuros reintentos ───────
         String respuesta = new ReservaResponse(id, pedido).aJson();
@@ -93,6 +99,7 @@ public class ReservaService {
                 SET estado = 'COMPLETADA', status_http = 201, respuesta = ?
                 WHERE clave = ?
                 """, respuesta, clave);
+        cronometro.paso("guardar");
 
         return Resultado.nuevo(201, respuesta);                                 // → 201 Created
     }
