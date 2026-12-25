@@ -79,10 +79,10 @@
     align-items: start;
   }
   @media (max-width: 1500px) {
-    main { grid-template-columns: minmax(270px, .9fr) minmax(440px, 1.9fr) minmax(290px, 1fr); gap: 16px; padding: 14px 20px 24px; }
+    main { grid-template-columns: minmax(270px, .9fr) minmax(440px, 1.9fr) minmax(345px, 1fr); gap: 16px; padding: 14px 20px 24px; }
   }
   @media (max-width: 1180px) { main { grid-template-columns: 1fr 1.4fr; } #col-base { grid-column: 1 / -1; } }
-  @media (max-width: 820px) { main { grid-template-columns: 1fr; } }
+  @media (max-width: 820px) { main { grid-template-columns: minmax(0, 1fr); } }
 
   .panel {
     background: var(--tarjeta);
@@ -143,6 +143,11 @@
   .leyenda .l-cola::before { width: 22px; background: repeating-linear-gradient(90deg, #9AA5B4 0 4px, transparent 4px 7px); }
   .vacio { color: var(--suave); padding: 28px 0; text-align: center; }
   .fila {
+    width: 100%;
+    border: 0;
+    background: none;
+    color: var(--texto);
+    text-align: left;
     display: grid;
     grid-template-columns: 116px 1fr 236px;
     gap: 12px;
@@ -153,6 +158,7 @@
   }
   .fila:hover { background: #EEF1F6; }
   .fila.sel { background: #E6ECF8; outline: 2px solid var(--azul); }
+  .fila:focus-visible { outline: 3px solid var(--tinta); }
   .fila .quien { font: 600 14px var(--mono); color: var(--tinta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pista { position: relative; height: 22px; background: #EEF0EC; border-radius: 6px; }
   .pista .cola, .pista .barra { position: absolute; top: 3px; bottom: 3px; border-radius: 4px; }
@@ -164,7 +170,7 @@
   @keyframes latido { 50% { opacity: .45; } }
   .resultado { font-size: 14px; line-height: 1.25; }
   .resultado b { font-family: var(--mono); }
-  .resultado .ms { color: var(--suave); font-family: var(--mono); font-size: 12px; }
+  .resultado .ms { display: block; color: var(--suave); font-family: var(--mono); font-size: 12px; }
   .r-creada b { color: var(--azul); }
   .r-replay b { color: #3D63B8; }
   .r-error b { color: var(--naranja); }
@@ -223,6 +229,15 @@
   @media (max-width: 1500px) {
     .fila, .eje { grid-template-columns: 106px 1fr 200px; }
   }
+  /* En el teléfono la barra baja a su propio renglón: al costado no le queda ancho. */
+  @media (max-width: 560px) {
+    main, nav { padding-left: 12px; padding-right: 12px; }
+    .panel { padding: 16px 14px; }
+    .fila { grid-template-columns: 1fr 200px; row-gap: 4px; }
+    .fila .pista { grid-column: 1 / -1; order: 1; }
+    .eje { display: block; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 </style>
 </head>
 <body>
@@ -242,7 +257,7 @@
 <main>
   <section id="col-explicacion">
     <div class="panel" id="explicacion"></div>
-    <div class="panel" id="verificacion" hidden>
+    <div class="panel" id="verificacion" aria-live="polite" hidden>
       <p class="eti">Verificación en la base</p>
       <ul class="verif" id="lista-verif"></ul>
     </div>
@@ -485,6 +500,7 @@ function dibujarPestanas() {
     b.type = "button";
     b.innerHTML = '<span class="num">' + c.id + "</span>" + esc(c.corto);
     b.className = actual === c.id ? "activo" : "";
+    b.setAttribute("aria-current", actual === c.id);
     b.onclick = () => elegir(c.id);
     nav.appendChild(b);
   });
@@ -492,6 +508,7 @@ function dibujarPestanas() {
   m.type = "button";
   m.innerHTML = '<span class="num">+</span>Petición manual';
   m.className = actual === "manual" ? "activo" : "";
+  m.setAttribute("aria-current", actual === "manual");
   m.onclick = () => elegir("manual");
   nav.appendChild(m);
 }
@@ -535,7 +552,7 @@ function dibujarExplicacion() {
         <input id="m-fecha" value="${FECHA}">
         <button class="ejecutar" type="submit">Enviar petición</button>
       </form>
-      <p class="nota">Ideas: mandá la misma petición dos veces (replay), cambiá el conductor sin cambiar la clave (422), o destildá la clave (400).</p>`;
+      <p class="nota">Ideas: mandá la misma petición dos veces (replay), cambiá el conductor sin cambiar la clave (422), o marcá “Enviar sin Idempotency-Key” (400).</p>`;
     $("m-uuid").onclick = () => {
       $("m-clave").value = (crypto.randomUUID ? crypto.randomUUID() : "clave-" + Date.now());
     };
@@ -631,15 +648,16 @@ function dibujarPeticiones() {
     const envio = (p.estado === "lista" ? p.envio : p.t0) - tInicio;
     const fin = finDe(p);
     const cola = envio - inicio > 2
-      ? `<div class="cola" style="left:${pct(inicio)}%;width:${pct(envio - inicio)}%"></div>` : "";
-    const barra = `<div class="barra ${r.clase}" style="left:${pct(envio)}%;width:${Math.max(0.6, pct(fin - envio))}%"></div>`;
-    const ms = p.estado === "lista" ? `<div class="ms">${Math.round(p.fin - p.envio)} ms en el servidor</div>` : "";
-    return `<div class="fila ${p === seleccionada ? "sel" : ""}" data-i="${i}">
-      <div class="quien" title="${esc(p.quien)}">${esc(p.quien)}</div>
-      <div class="pista">${cola}${barra}</div>
-      <div class="resultado r-${r.clase}">${r.texto}${ms}</div>
-    </div>`;
+      ? `<span class="cola" style="left:${pct(inicio)}%;width:${pct(envio - inicio)}%"></span>` : "";
+    const barra = `<span class="barra ${r.clase}" style="left:${pct(envio)}%;width:${Math.max(0.6, pct(fin - envio))}%"></span>`;
+    const ms = p.estado === "lista" ? `<span class="ms">${Math.round(p.fin - p.envio)} ms en el servidor</span>` : "";
+    return `<button type="button" class="fila ${p === seleccionada ? "sel" : ""}" aria-pressed="${p === seleccionada}" data-i="${i}">
+      <span class="quien" title="${esc(p.quien)}">${esc(p.quien)}</span>
+      <span class="pista">${cola}${barra}</span>
+      <span class="resultado r-${r.clase}">${r.texto}${ms}</span>
+    </button>`;
   }).join("");
+  const enfocada = document.activeElement.closest(".fila")?.dataset.i;   // al redibujar se perdería el foco
   caja.innerHTML = filas + `<div class="eje"><div></div><div class="marcas"></div><div></div></div>`;
   // Marcas del eje: una cada ~80 px como mínimo, según el ancho real de la pista.
   const anchoPista = caja.querySelector(".marcas").clientWidth || 400;
@@ -650,6 +668,7 @@ function dibujarPeticiones() {
   }
   caja.querySelector(".marcas").innerHTML = marcas;
   caja.querySelectorAll(".fila").forEach(f => f.onclick = () => seleccionar(peticiones[Number(f.dataset.i)]));
+  if (enfocada) caja.querySelector(`.fila[data-i="${enfocada}"]`)?.focus();
   const listas = peticiones.filter(p => p.estado === "lista").length;
   $("nota-peticiones").textContent = listas + " de " + peticiones.length + " respondidas";
   if (peticiones.some(p => p.estado === "enviando")) requestAnimationFrame(dibujarPeticiones);

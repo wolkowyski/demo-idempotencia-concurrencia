@@ -153,6 +153,8 @@ public class DemoSimple {
         titulo("CASO 5 · Versión CORREGIDA: la misma carrera con el conductor 5");
         alMismoTiempo(2, i -> reservarCorregido("clave-caso-5-cliente-" + i, 100 + i, 5));
         verificar("reservas del conductor 5", contar("reservas", 5), 1);
+
+        System.exit(fallas == 0 ? 0 : 1);
     }
 
     // ════════════════════════════════════════════════════════════════════════════
@@ -217,7 +219,10 @@ public class DemoSimple {
         System.out.println("\n━━ " + texto + " ━━");
     }
 
+    static int fallas = 0;
+
     static void verificar(String que, int obtenido, int esperado) {
+        if (obtenido != esperado) fallas++;
         System.out.println("  " + (obtenido == esperado ? "✔" : "✘") + " " + que + ": " + obtenido
                 + (obtenido == esperado ? "" : " (esperado " + esperado + ")"));
     }

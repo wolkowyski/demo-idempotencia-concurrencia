@@ -15,4 +15,6 @@ FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=build /app/target/demo.jar app.jar
 EXPOSE 8080
+# La API no necesita ser root dentro del contenedor.
+USER 10001
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

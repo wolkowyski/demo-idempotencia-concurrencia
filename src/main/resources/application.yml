@@ -16,6 +16,14 @@ spring:
       connection-init-sql: SET lock_timeout = ${LOCK_TIMEOUT_MS:5000}
   flyway:
     enabled: true
+  jackson:
+    deserialization:
+      # Sin esto, "conductorId": 10.7 se trunca en silencio y reserva al conductor 10.
+      accept-float-as-int: false
+  mvc:
+    problemdetails:
+      # 405, 415 y demás errores de Spring también salen como application/problem+json.
+      enabled: true
 
 demo:
   # Pausa entre el "check" y el "act" (milisegundos). Agranda a propósito la

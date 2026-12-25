@@ -4,7 +4,7 @@ import org.springframework.http.HttpStatus;
 
 /**
  * Error que la API devuelve como application/problem+json (RFC 9457).
- * Los títulos de idempotencia son los del draft IETF Idempotency-Key, sección 2.7.
+ * Los títulos "missing" y "already used" son los del draft IETF Idempotency-Key, sección 2.7.
  */
 public class ProblemaHttp extends RuntimeException {
 
@@ -24,17 +24,20 @@ public class ProblemaHttp extends RuntimeException {
 
     public static ProblemaHttp claveInvalida() {
         return new ProblemaHttp(HttpStatus.BAD_REQUEST, "Idempotency-Key is invalid",
-                "La Idempotency-Key debe tener entre 8 y 255 caracteres. Se recomienda un UUID.");
+                "La Idempotency-Key debe tener entre 8 y 255 caracteres: letras, números, '-', '_', '.' o ':'. "
+                        + "Se recomienda un UUID.");
     }
 
     public static ProblemaHttp claveReusada() {
-        return new ProblemaHttp(HttpStatus.UNPROCESSABLE_ENTITY, "Idempotency-Key is already used",
+        return new ProblemaHttp(HttpStatus.UNPROCESSABLE_CONTENT, "Idempotency-Key is already used",
                 "La Idempotency-Key ya se usó con un body distinto. Una operación nueva necesita una clave nueva.");
     }
 
+    /** Se superó lock_timeout. El lock puede ser el de la clave o el del conductor: el título no elige uno. */
     public static ProblemaHttp peticionEnCurso() {
-        return new ProblemaHttp(HttpStatus.CONFLICT, "A request is outstanding for this Idempotency-Key",
-                "Otra transacción tiene el recurso bloqueado hace demasiado tiempo. Reintentá en unos segundos.");
+        return new ProblemaHttp(HttpStatus.CONFLICT, "Petición en curso",
+                "Otra petición con la misma Idempotency-Key o el mismo conductor todavía no terminó. "
+                        + "Reintentá en unos segundos con la misma clave.");
     }
 
     public static ProblemaHttp conductorOcupado() {

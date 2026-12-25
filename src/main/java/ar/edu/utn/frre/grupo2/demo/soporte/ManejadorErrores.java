@@ -3,12 +3,15 @@ package ar.edu.utn.frre.grupo2.demo.soporte;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -22,8 +25,13 @@ import java.sql.SQLException;
  *   55P03 lock_not_available  → se superó lock_timeout esperando un lock      → 409
  *   23505 unique_violation    → la red de seguridad UNIQUE frenó un duplicado → 409
  *   23503 foreign_key         → el conductor no existe                        → 404
+ *   22008 datetime_overflow   → fechaHora fuera del rango de TIMESTAMP        → 400
+ *
+ * Los errores propios de Spring MVC (405, 415…) los arma spring.mvc.problemdetails (application.yml).
+ * Esta clase va primero para que un body ilegible conserve su mensaje con el formato esperado.
  */
 @RestControllerAdvice
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class ManejadorErrores {
 
     private static final Logger log = LoggerFactory.getLogger(ManejadorErrores.class);
@@ -39,8 +47,9 @@ public class ManejadorErrores {
                 + "{\"clienteId\": 42, \"conductorId\": 7, \"fechaHora\": \"2026-11-12T18:00:00\"}"), request);
     }
 
-    @ExceptionHandler(DataAccessException.class)
-    public ResponseEntity<ProblemDetail> baseDeDatos(DataAccessException ex, HttpServletRequest request) {
+    /** TransactionException: ni siquiera se pudo abrir la transacción (base caída o pool agotado). */
+    @ExceptionHandler({DataAccessException.class, TransactionException.class})
+    public ResponseEntity<ProblemDetail> baseDeDatos(RuntimeException ex, HttpServletRequest request) {
         String estado = sqlState(ex);
         if ("55P03".equals(estado)) {
             return responder(ProblemaHttp.peticionEnCurso(), request);
@@ -50,6 +59,9 @@ public class ManejadorErrores {
         }
         if ("23503".equals(estado)) {
             return responder(ProblemaHttp.conductorInexistente(null), request);
+        }
+        if ("22008".equals(estado)) {
+            return responder(ProblemaHttp.bodyInvalido("fechaHora está fuera del rango permitido."), request);
         }
         log.error("Error de base de datos no esperado", ex);
         ProblemDetail problema = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR,
