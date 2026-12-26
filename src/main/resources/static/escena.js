@@ -1,13 +1,9 @@
-// Repetición en cámara lenta de una corrida, vista desde arriba: cada auto es una petición, las barreras
-// son los dos bloqueos de PostgreSQL y el lugar para estacionar es el conductor en ese horario.
-// Los momentos y sus milisegundos salen de lo que midió la API. Lo único agregado es el viaje entre un
-// punto y otro, que en la realidad no existe: mientras un auto viaja, el reloj casi no avanza.
-import { esEspera, vencioElLock } from "./api.js";
+// El dibujo de la repetición, vista desde arriba: cada auto es una petición, las barreras son los dos bloqueos
+// de PostgreSQL y el lugar para estacionar es el conductor en ese horario. Qué pasa y cuándo lo dice guion.js.
+import { LUGAR, claseDe, entre } from "./guion.js";
 
 const SVG = "http://www.w3.org/2000/svg";
-const LUGAR = { salida: 0.03, clave: 0.27, conductor: 0.47, cruce: 0.69, bahia: 0.93 };
 
-const entre = (desde, hasta, x) => desde + (hasta - desde) * x;
 const limitar = (x, min, max) => Math.min(max, Math.max(min, x));
 const suavizar = (x) => x * x * (3 - 2 * x);
 
@@ -17,143 +13,6 @@ function svg(etiqueta, atributos = {}, ...hijos) {
   e.append(...hijos);
   return e;
 }
-
-// ---- el guion: dónde está cada auto en cada momento ----
-
-// Cuando dos cosas pasan a la vez, primero se cuenta la causa
-const ORDEN = ["guardaClave", "bloquea", "crea", "creaIngenua"];
-const prioridad = ({ tipo }) => (ORDEN.includes(tipo) ? ORDEN.indexOf(tipo) : ORDEN.length);
-
-/**
- * Traduce las peticiones medidas a tramos de recorrido y a momentos para contar.
- * t es el tiempo de la escena, que incluye los viajes; ms es el medido, desde el inicio de la corrida.
- */
-export function armarGuion(peticiones, inicio) {
-  const real = Math.max(...peticiones.map((p) => p.fin)) - inicio;
-  const viajeCompleto = Math.max(real * 0.5, 2);
-  const momentos = [];
-  const cierres = { clave: [], conductor: [] };
-  const commits = [];                      // { fin, t }: el medido y el de la escena
-  const cerradaDesde = {};                 // la última vez que se cerró cada barrera
-  const creo = (p) => p.status === 201 && !p.replay;
-
-  // Primero las que crean: son las que hacen esperar a las demás
-  const autos = new Map();
-  for (const p of [...peticiones].sort((a, b) => creo(b) - creo(a) || a.fin - b.fin)) {
-    const ingenua = p.ruta.includes("ingenuo");
-    const tramos = [];
-    const esperas = [];
-    let lugar = "salida";
-    let libre = p.envio - inicio;            // cuándo terminó el tramo anterior
-    const viajar = (cuando, destino) => {
-      const desde = Math.max(cuando, libre);
-      libre = desde + Math.abs(LUGAR[destino] - LUGAR[lugar]) * viajeCompleto;
-      tramos.push({ desde, hasta: libre, de: lugar, a: destino });
-      lugar = destino;
-      return desde;
-    };
-    const contar = (tipo, t, ms) => momentos.push({ tipo, t, ms, quienes: [p.quien] });
-    const claveCompartida = peticiones.some((otra) => otra !== p && otra.headers["Idempotency-Key"] === p.headers["Idempotency-Key"]);
-
-    const hasta = {};
-    let reloj = p.envio - inicio;
-    for (const paso of p.pasos) hasta[paso.nombre] = reloj += paso.ms;
-    const espero = (nombre) => p.pasos.some((paso) => paso.nombre === nombre && esEspera(paso));
-    const fin = p.fin - inicio;
-
-    if (ingenua) {
-      viajar(0, "cruce");
-      if (p.status === 201) contar("libreIngenua", libre, hasta.verificar);
-    } else {
-      viajar(0, "clave");
-      const enBarrera = (nombre, llegadaReal) => {
-        const suelta = hasta[nombre] ?? fin;
-        if (!espero(nombre) && hasta[nombre] !== undefined) return suelta;
-        // Quien la soltó terminó antes; 20 ms es lo que puede tardar su respuesta en llegar al navegador
-        const commit = commits.filter((c) => c.fin - 20 <= suelta).at(-1)?.t ?? 0;
-        const cerrada = cerradaDesde[nombre] ?? { t: 0, ms: 0 };
-        const desde = Math.max(libre, cerrada.t);
-        const abre = Math.max(suelta, desde, commit);
-        esperas.push({ desde, hasta: abre, ms: suelta - llegadaReal, llegadaReal });
-        contar(nombre === "clave" ? "esperaClave" : "esperaConductor", desde, Math.max(llegadaReal, cerrada.ms));
-        return abre;
-      };
-      if (p.pasos.length > 0 || vencioElLock(p)) {
-        const pasoClave = enBarrera("clave", p.envio - inicio);
-        if (hasta.conductor !== undefined || (vencioElLock(p) && hasta.clave !== undefined)) {
-          const cierraClave = viajar(pasoClave, "conductor");
-          contar("guardaClave", cierraClave, hasta.clave);
-          const pasoConductor = enBarrera("conductor", hasta.clave);
-          if (hasta.verificar !== undefined) {
-            const cierraConductor = viajar(pasoConductor, "cruce");
-            if (p.status === 201) contar("bloquea", cierraConductor, hasta.conductor);
-            const suelta = Math.max(fin, libre);
-            cerradaDesde.clave = { t: cierraClave, ms: hasta.clave };
-            cerradaDesde.conductor = { t: cierraConductor, ms: hasta.conductor };
-            if (claveCompartida) cierres.clave.push([cierraClave, suelta]);
-            cierres.conductor.push([cierraConductor, suelta]);
-          }
-        } else {
-          libre = Math.max(libre, pasoClave);
-        }
-      }
-    }
-
-    const llega = viajar(fin, creo(p) ? "bahia" : "salida");
-    if (creo(p)) {
-      commits.push({ fin, t: llega });
-      contar(ingenua ? "creaIngenua" : "crea", llega, fin);
-    } else {
-      contar(p.replay ? "copia" : p.status in { 404: 1, 409: 1, 422: 1 } && !vencioElLock(p) ? `error${p.status}` : "rechaza", llega, fin);
-    }
-    autos.set(p, { tramos, esperas, resultado: llega });
-  }
-
-  const llegaElUltimo = Math.max(...[...autos.values()].map((a) => a.tramos.at(-1).hasta));
-  momentos.sort((a, b) => a.t - b.t || prioridad(a) - prioridad(b));
-  const reloj = armarReloj(momentos, llegaElUltimo, real);
-  const contados = separar(agrupar(momentos, llegaElUltimo * 0.06), llegaElUltimo * 0.06);
-  return { autos, cierres, total: Math.max(llegaElUltimo, contados.at(-1).t), real, reloj, momentos: contados };
-}
-
-/** Del tiempo de la escena al medido: coinciden en cada momento y entre uno y otro avanza parejo. */
-function armarReloj(momentos, total, real) {
-  const marcas = [[0, 0]];
-  for (const { t, ms } of [...momentos, { t: total, ms: real }]) {
-    const [tAnterior, msAnterior] = marcas.at(-1);
-    if (t > tAnterior) marcas.push([t, Math.min(real, Math.max(ms, msAnterior))]);
-  }
-  return (t) => {
-    const i = marcas.findIndex(([hasta]) => t <= hasta);
-    if (i <= 0) return i === 0 ? 0 : real;
-    const [[t0, ms0], [t1, ms1]] = [marcas[i - 1], marcas[i]];
-    return entre(ms0, ms1, (t - t0) / (t1 - t0));
-  };
-}
-
-/** Junta lo que les pasa a varios casi a la vez, para contarlo en una frase. */
-function agrupar(momentos, cerca) {
-  const grupos = [];
-  for (const m of momentos) {
-    const igual = grupos.findLast((g) => g.tipo === m.tipo && m.t - g.t <= cerca * g.quienes.length);
-    if (igual && m.tipo !== "creaIngenua") {
-      igual.quienes.push(...m.quienes);
-      igual.ms = Math.min(igual.ms, m.ms);
-    } else {
-      grupos.push({ ...m, quienes: [...m.quienes] });
-    }
-  }
-  grupos.filter((g) => g.tipo === "creaIngenua").slice(1).forEach((g) => { g.tipo = "duplica"; });
-  return grupos;
-}
-
-/** Deja tiempo para leer cada frase cuando dos momentos caen juntos. */
-function separar(momentos, minimo) {
-  momentos.forEach((m, i) => { if (i > 0) m.t = Math.max(m.t, momentos[i - 1].t + minimo); });
-  return momentos;
-}
-
-// ---- el dibujo ----
 
 /** El plano de la calle: horizontal cuando hay ancho, vertical en el teléfono. */
 class Plano {
@@ -167,7 +26,8 @@ class Plano {
     this.borde = this.vertical ? (ancho - this.via) / 2 : 84;
     this.alto = this.vertical ? 640 : this.borde + this.via + 34;
     this.centro = (cantidad - 1) / 2;
-    this.apretado = this.vertical && cantidad > 4;       // sin lugar para textos junto a cada auto
+    this.apretado = this.vertical && (cantidad > 4 || ancho < 380);   // sin lugar para textos junto a cada auto
+    this.enLaVereda = this.vertical && cantidad <= 2;
   }
 
   /** De (avance de 0 a 1, carril) a coordenadas. */
@@ -292,7 +152,8 @@ export class Escena {
   dibujarAuto(p, carril) {
     const giro = svg("g", {}, svg("use", { href: "#auto", x: -27, y: -15, width: 54, height: 30, transform: `scale(${this.plano.escala})` }));
     const numero = svg("text", { class: "numero", "text-anchor": "middle", x: this.plano.vertical ? 0 : -3 * this.plano.escala, y: 4.5 * this.plano.escala ** 0.5, "font-size": 11.5 * this.plano.escala ** 0.7 }, String(p.quien[1] ?? (p.quien[0] === "original" ? "A" : "B")));
-    const etiqueta = svg("text", { class: "etiqueta", "font-size": this.plano.apretado ? 13 : 17 });
+    const { apretado, enLaVereda } = this.plano;
+    const etiqueta = svg("text", { class: enLaVereda ? "etiqueta vereda" : "etiqueta", "font-size": apretado ? 13 : enLaVereda ? 14 : 17 });
     const g = svg("g", { class: "auto" }, giro, numero, etiqueta);
     this.svg.append(g);
     return { p, carril, g, giro, etiqueta };
@@ -304,15 +165,22 @@ export class Escena {
     giro.setAttribute("transform", `rotate(${angulo + (this.plano.vertical ? 90 : 0)})`);
   }
 
-  /** El texto va detrás del auto, que mira para adelante o, si vuelve, para atrás. */
-  etiquetar({ etiqueta }, texto, vuelve) {
-    if (this.plano.apretado) texto = texto.match(/\d+/)?.[0] ?? "";
+  /** El texto va detrás del auto, que mira para adelante o, si vuelve, para atrás. En el teléfono, si la calle es
+      angosta, va en la vereda: detrás del auto lo taparía un cartel. */
+  etiquetar({ etiqueta, carril }, texto, vuelve) {
+    const { vertical, escala, apretado, enLaVereda, centro, separacion } = this.plano;
+    if (apretado) texto = texto.match(/\d+/)?.[0] ?? "";
     if (etiqueta.textContent !== texto) etiqueta.textContent = texto;
-    const { vertical, escala } = this.plano;
+    const poner = (anclaje, x, y) => {
+      etiqueta.setAttribute("text-anchor", anclaje);
+      etiqueta.setAttribute("x", x);
+      etiqueta.setAttribute("y", y);
+    };
     const detras = (vuelve ? 1 : -1) * (escala * 27 + 9);
-    etiqueta.setAttribute("text-anchor", vertical ? "middle" : vuelve ? "start" : "end");
-    etiqueta.setAttribute("x", vertical ? 0 : detras);
-    etiqueta.setAttribute("y", vertical ? detras + (vuelve ? 10 : 0) : 5);
+    if (!vertical) poner(vuelve ? "start" : "end", detras, 5);
+    else if (!enLaVereda) poner("middle", 0, detras + (vuelve ? 10 : 0));
+    else if (carril < centro) poner("end", -separacion / 2 - 16, 6);
+    else poner("start", separacion / 2 + 16, 6);
   }
 
   /** Todos en la salida: lo que se ve antes de ejecutar. */
@@ -375,5 +243,3 @@ export class Escena {
     this.mostrarCuenta(estacionados);
   }
 }
-
-export const claseDe = (p) => (p.status !== 201 ? "rechazada" : p.replay ? "replay" : "creada");

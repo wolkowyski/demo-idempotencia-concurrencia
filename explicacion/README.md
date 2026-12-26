@@ -82,7 +82,7 @@ Orden sugerido para abrirlo: `V1__esquema.sql`, `ReservaController.java`, `Reser
 | Respuestas `problem+json` | `soporte/ProblemaHttp.java` y `soporte/ManejadorErrores.java` |
 | `lock_timeout` | `application.yml` (`connection-init-sql`) |
 | Tiempo de cada paso (`Server-Timing`) | `soporte/Cronometro.java` |
-| Panel visual | `resources/static/`: casos en `casos.js`, repetición en `escena.js`; endpoints en `soporte/PanelController.java` |
+| Panel visual | `resources/static/`: casos en `casos.js`, repetición en `guion.js` y `escena.js`; endpoints en `soporte/PanelController.java` |
 
 ## Probar a mano
 
