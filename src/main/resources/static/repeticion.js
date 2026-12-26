@@ -3,7 +3,7 @@ import { $, crear, simbolo } from "./dom.js";
 import { dibujarCarreras } from "./carreras.js";
 import { FECHA } from "./casos.js";
 import { Escena } from "./escena.js";
-import { MANUAL, actual, caso, corrida, ejecutando, nombreDeVarios, t } from "./estado.js";
+import { MANUAL, actual, caso, corrida, ejecutando, nombreDeVarios, peticionesALaVista, t } from "./estado.js";
 import { armarGuion } from "./guion.js";
 import { marcarAhora } from "./linea.js";
 
@@ -12,6 +12,15 @@ const PASOS_DEL_CABEZAL = 1000;
 let escena;                                   // la calle del caso en pantalla
 let repeticion;                               // { guion, ms, cuadro }: por dónde va
 
+/** Qué quiere decir el color de cada auto. Son los mismos de la línea de tiempo y del detalle. */
+export function dibujarColores() {
+  $("colores").replaceChildren(...["creada", "replay", "rechazada"].map((clase) => {
+    const auto = simbolo("auto", "0 0 54 30");
+    auto.classList.add("auto", clase);
+    return crear("li", {}, auto, t.colores[clase]);
+  }));
+}
+
 export function dibujarEscena() {
   detener();
   repeticion = undefined;
@@ -19,6 +28,7 @@ export function dibujarEscena() {
   const porCarreras = caso()?.porCarreras;
   $("escena").hidden = Boolean(porCarreras);
   $("carreras").hidden = !porCarreras;
+  $("colores").hidden = Boolean(porCarreras);
   $("mandos").hidden = true;
   if (porCarreras) {
     escena = undefined;
@@ -46,7 +56,7 @@ export function dibujarEscena() {
 }
 
 /** Los autos que se ven antes de ejecutar. */
-const previa = () => (actual === MANUAL ? [{ quien: ["manual", (corrida()?.enviadas ?? 0) + 1], ruta: $("ruta-manual").value }]
+const previa = () => (actual === MANUAL ? [{ quien: ["manual", peticionesALaVista().length + 1], ruta: $("ruta-manual").value }]
   : caso().previa.map((quien) => ({ quien, ruta: caso().ruta })));
 
 const duracionEnPantalla = () => Math.min(12000, Math.max(4500, 4000 + repeticion.guion.total * 16));
