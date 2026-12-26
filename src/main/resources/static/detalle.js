@@ -27,7 +27,7 @@ export function dibujarCartel() {
     crear("h3", {}, typeof textos.cartel === "function" ? textos.cartel(datos) : textos.cartel),
     crear("p", {}, ...conCodigo(relato)),
     crear("ul", {}, ...pruebas.map((x) => crear("li", { class: x.ok ? undefined : "mal" }, simbolo(x.ok ? "bien" : "mal"),
-      crear("span", {}, t.pruebas[x.texto](...x.valores)))))));
+      crear("span", {}, t.pruebas[x.texto](...x.valores), !x.ok && x.esperado !== undefined && ` ${t.esperado(x.esperado)}`))))));
 }
 
 function finalDe(p) {
@@ -60,17 +60,19 @@ export function dibujarDetalle() {
   if (p.pasos.length === 0) pasos.unshift(crear("li", { class: "ultimo" }, final()));
   $("recorrido").replaceChildren(...pasos);
 
-  const cabeceras = Object.entries(p.headers).map(([nombre, valor]) => `${nombre}: ${valor}`).join("\n");
-  $("pedido").textContent = `POST ${rutaDe(p)}\n${cabeceras}\n\n${JSON.stringify(p.body, null, 2)}`;
-  const respuesta = p.status === 0 ? [p.cuerpo] : [
-    `HTTP ${p.status}`, `Content-Type: ${p.tipo}`,
-    p.status === 201 && `Idempotent-Replayed: ${p.replay}`,
-    p.serverTiming && `Server-Timing: ${p.serverTiming}`,
+  $("pedido").replaceChildren(crear("b", {}, "POST"), ` ${rutaDe(p)}\n`,
+    ...Object.entries(p.headers).flatMap(([nombre, valor]) => cabecera(nombre, valor)), `\n${JSON.stringify(p.body, null, 2)}`);
+  $("respuesta").replaceChildren(...(p.status === 0 ? [p.cuerpo] : [
+    crear("strong", { class: claseDe(p) }, `HTTP ${p.status}`), "\n",
+    ...cabecera("Content-Type", p.tipo),
+    ...(p.status === 201 ? cabecera("Idempotent-Replayed", String(p.replay)) : []),
+    ...(p.serverTiming ? cabecera("Server-Timing", p.serverTiming) : []),
     `\n${jsonLegible(p.cuerpo)}`,
-  ];
-  $("respuesta").textContent = respuesta.filter(Boolean).join("\n");
+  ]));
   $("copiar").textContent = t.copiar;
 }
+
+const cabecera = (nombre, valor) => [crear("b", {}, nombre), ": ", crear("i", {}, valor), "\n"];
 
 const rutaDe = (p) => p.ruta + (p.ventanaMs === undefined ? "" : `?ventanaMs=${p.ventanaMs}`);
 

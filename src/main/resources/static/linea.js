@@ -2,7 +2,7 @@
 import { esEspera, msEsperando, tramos } from "./api.js";
 import { dibujarDetalle } from "./detalle.js";
 import { $, crear } from "./dom.js";
-import { caso, corrida, nombreDe, t } from "./estado.js";
+import { MANUAL, actual, caso, corrida, nombreDe, peticionesALaVista, t } from "./estado.js";
 import { claseDe } from "./guion.js";
 
 const carriles = new Map();                   // petición → sus elementos
@@ -22,11 +22,19 @@ function textoDeLlegada(p) {
   return [crear("b", {}, String(p.status)), ` ${que}`, crear("small", {}, espero ? t.llegada.espero(espero, total) : t.llegada.ms(total))];
 }
 
+/** A mano, el carril también dice qué se mandó: sin eso no se pueden comparar dos envíos. */
+function resumenDelEnvio(p) {
+  const clave = p.ruta.includes("ingenuo") ? t.manual.sinMirarClave : p.headers["Idempotency-Key"]?.slice(1, -1) ?? t.manual.sinClave;
+  const texto = t.manual.resumen(p.body.conductorId, clave);
+  return crear("small", { title: texto }, texto);
+}
+
 export function agregarCarril(p) {
   const via = crear("span", { class: "via" });
   const llegada = crear("span", { class: "llegada" });
-  const carril = crear("button", { type: "button", class: "carril", onclick: () => elegirPeticion(p) },
-    crear("span", { class: "quien" }, nombreDe(p.quien)), via, llegada);
+  const primera = [...carriles.keys()].at(-1)?.inicio !== p.inicio;
+  const carril = crear("button", { type: "button", class: primera ? "carril primera" : "carril", onclick: () => elegirPeticion(p) },
+    crear("span", { class: "quien" }, nombreDe(p.quien), actual === MANUAL && resumenDelEnvio(p)), via, llegada);
   carriles.set(p, { carril, via, llegada });
   $("ahora").before(carril);
   terminarCarril(p);
@@ -48,30 +56,32 @@ export function terminarCarril(p) {
     crear("span", { class: "fin" }));
 }
 
+/** Cada envío arranca en cero, así los de antes y el último se comparan con la misma escala. */
 const escalaDeCarriles = () => {
-  const { peticiones, inicio } = corrida();
   const ahora = performance.now();
-  return Math.max(40, ...peticiones.map((p) => (p.enCurso ? ahora : p.fin) - inicio)) * 1.03;
+  return Math.max(40, ...peticionesALaVista().map((p) => (p.enCurso ? ahora : p.fin) - p.inicio)) * 1.03;
 };
 
 /** Ubica todo según la escala, que crece mientras haya peticiones en curso. */
 export function ubicarCarriles() {
-  const { peticiones, inicio } = corrida();
+  const peticiones = peticionesALaVista();
   const ahora = performance.now();
   const total = escalaDeCarriles();
   const poner = (e, desde, ms) => {
-    e.style.left = `${((desde - inicio) / total) * 100}%`;
+    e.style.left = `${(desde / total) * 100}%`;
     if (ms !== undefined) e.style.width = `${(Math.max(ms, 0) / total) * 100}%`;
   };
   for (const p of peticiones) {
     const partes = [...carriles.get(p).via.children];
-    if (p.enCurso) { poner(partes[0], p.t0, ahora - p.t0); continue; }
-    poner(partes.shift(), p.t0, p.envio - p.t0);
-    poner(partes.pop(), p.fin);
-    let desde = p.envio;
+    if (p.enCurso) { poner(partes[0], p.t0 - p.inicio, ahora - p.t0); continue; }
+    poner(partes.shift(), p.t0 - p.inicio, p.envio - p.t0);
+    poner(partes.pop(), p.fin - p.inicio);
+    let desde = p.envio - p.inicio;
     tramos(p).forEach(({ ms }, i) => { poner(partes[i], desde, ms); desde += ms; });
   }
   dibujarEje(total);
+  const respondidas = peticiones.filter((p) => !p.enCurso && p.status !== 0).length;
+  $("respondidas").textContent = t.ruta.respondidas(respondidas, peticiones.length);
   if (peticiones.some((p) => p.enCurso)) requestAnimationFrame(() => carriles.size && ubicarCarriles());
 }
 
@@ -85,12 +95,13 @@ function dibujarEje(total) {
   }
 }
 
-/** La raya que une la línea de tiempo con la escena. */
+/** La raya que une la línea de tiempo con la escena, que muestra solo el último envío. */
 export function marcarAhora({ guion, ms }) {
-  const via = carriles.values().next().value?.via;
+  const { carril, via } = carriles.get(corrida().peticiones[0]) ?? {};
   $("ahora").hidden = !via;
   if (!via) return;
   const x = guion.reloj(ms) / escalaDeCarriles();
+  $("ahora").style.top = `${carril.offsetTop}px`;
   $("ahora").style.transform = `translateX(${via.offsetLeft + x * via.clientWidth}px)`;
 }
 
@@ -102,7 +113,10 @@ export function dibujarCarriles() {
   $("leyenda").replaceChildren(...["trabajo", "espera", "cola"].map((clase) =>
     crear("li", {}, crear("i", { class: clase }), t.leyenda[clase])));
   if ($("ruta").hidden) return;
-  c.peticiones.forEach(agregarCarril);
+  const textos = actual === MANUAL ? t.manual.lista : t.ruta;
+  $("ruta-titulo").textContent = textos.titulo;
+  $("ruta-texto").textContent = textos.texto;
+  peticionesALaVista().forEach(agregarCarril);
   ubicarCarriles();
 }
 

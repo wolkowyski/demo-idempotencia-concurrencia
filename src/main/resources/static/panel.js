@@ -4,11 +4,11 @@ import { anotarCarrera, filasVacias } from "./carreras.js";
 import { CASOS } from "./casos.js";
 import { copiarComoCurl, dibujarCartel, dibujarDetalle } from "./detalle.js";
 import { $, conCodigo, crear, quiereMenosMovimiento } from "./dom.js";
-import { MANUAL, actual, anotarEjecucion, caso, corrida, corridas, ejecutando, elegirCaso, idioma, t, usarElOtroIdioma } from "./estado.js";
+import { MANUAL, actual, anotarEjecucion, caso, corrida, corridas, ejecutando, elegirCaso, idioma, peticionesALaVista, t, usarElOtroIdioma } from "./estado.js";
 import { agregarCarril, dibujarCarriles, hayCarriles, terminarCarril, ubicarCarriles } from "./linea.js";
 import { armarFormulario } from "./manual.js";
-import { conectarMandos, detener, dibujarEscena, dibujarMomentos, hayRepeticion, irAlMomento, marcarMomento, redibujarEscena, reproducir } from "./repeticion.js";
-import { actualizarBase, base, dibujarTablas, vaciar } from "./tablas.js";
+import { conectarMandos, detener, dibujarColores, dibujarEscena, dibujarMomentos, hayRepeticion, irAlMomento, marcarMomento, redibujarEscena, reproducir } from "./repeticion.js";
+import { actualizarBase, base, dibujarConexion, dibujarTablas, vaciar } from "./tablas.js";
 
 // ---- menú y encabezado ----
 
@@ -24,6 +24,8 @@ function dibujarTextosFijos() {
   $("menu").setAttribute("aria-label", t.menu.nombre);
   $("cabezal").setAttribute("aria-label", t.repeticion.cabezal);
   $("api").textContent = t.sinApi;
+  dibujarConexion();
+  dibujarColores();
 }
 
 function dibujarMenu() {
@@ -45,6 +47,10 @@ function dibujarCaso() {
   document.body.classList.toggle("a-mano", actual === MANUAL);
   $("caso-titulo").textContent = textos.titulo;
   $("caso-texto").replaceChildren(...conCodigo(textos.texto));
+  const diapositivas = caso()?.diapositivas;
+  $("diapositiva").textContent = actual === MANUAL ? t.manual.para : diapositivas ? t.diapositivas(diapositivas) : "";
+  $("esperado").hidden = actual === MANUAL;
+  $("lista-esperado").replaceChildren(...(textos.esperado ?? []).map((texto) => crear("li", {}, texto)));
   if (actual === MANUAL) {
     if (!$("formulario")) $("accion").replaceChildren(armarFormulario(enviarManual, () => { if (!ejecutando) dibujarEscena(); }));
   } else {
@@ -56,6 +62,7 @@ function dibujarCaso() {
 // ---- ejecutar ----
 
 function alSalir(p) {
+  p.inicio = corrida().inicio;
   corrida().peticiones.push(p);
   if (corrida().peticiones.length === 1) {
     dibujarCarriles();
@@ -120,13 +127,13 @@ async function ejecutarTodos() {
 
 async function enviarManual({ pedido, copias }, boton) {
   if (ejecutando) return;
-  const enviadas = corrida()?.enviadas ?? 0;
-  const nueva = { peticiones: [], enviadas, inicio: performance.now() };
-  corridas.set(MANUAL, nueva);         // la escena muestra el último envío; las tablas acumulan
+  const anteriores = peticionesALaVista();
+  const nueva = { peticiones: [], anteriores, inicio: performance.now() };
+  corridas.set(MANUAL, nueva);         // la escena muestra el último envío; la lista y las tablas acumulan
   detener();
   marcarEjecutando(true);
   boton.disabled = true;
-  await Promise.all(Array.from({ length: copias }, () => mandar({ ...pedido, quien: ["manual", ++nueva.enviadas] })));
+  await Promise.all(Array.from({ length: copias }, (_, i) => mandar({ ...pedido, quien: ["manual", anteriores.length + i + 1] })));
   nueva.resultado = {};                // sin cartel: acá nadie dice qué tenía que pasar
   nueva.elegida = nueva.peticiones[0];
   boton.disabled = false;

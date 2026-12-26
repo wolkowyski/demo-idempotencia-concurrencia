@@ -86,7 +86,7 @@ Orden sugerido para abrirlo: `V1__esquema.sql`, `ReservaController.java`, `Reser
 
 ## Probar a mano
 
-"Probar a mano", en el panel, arma una petición, la repite, le cambia los datos, le quita la clave o manda varias copias juntas. Con `curl`:
+"Probar a mano", en el panel, arma una petición, la repite, le cambia los datos, le quita la clave o manda varias copias juntas. Todo lo que mandás queda en una lista, para comparar. Con `curl`:
 
 ```bash
 curl -i -X POST http://localhost:8080/reservas \

@@ -21,8 +21,8 @@ const repitio = (p) => p.status === 201 && p.replay;
 const duracion = (p) => p.fin - p.envio;
 const promedio = (numeros) => Math.round(numeros.reduce((a, b) => a + b, 0) / (numeros.length || 1));
 
-/** Una comprobación del cartel: nombre del texto, si se cumplió y los valores que muestra. */
-const prueba = (texto, ok, ...valores) => ({ texto, ok, valores });
+/** Una comprobación del cartel: nombre del texto, si se cumplió, qué se esperaba y los valores que muestra. */
+const prueba = (texto, ok, esperado, ...valores) => ({ texto, ok, esperado, valores });
 
 const resultado = (pruebas, datos, destacada, siCumple = "ok") =>
   ({ tipo: pruebas.every((x) => x.ok) ? siCumple : "falla", pruebas, datos, destacada });
@@ -45,7 +45,7 @@ async function esperar(ms) {
 
 export const CASOS = [
   {
-    id: 1, grupo: "reintentos", ruta: CORREGIDA, conductor: 1, previa: intentos(10),
+    id: 1, diapositivas: [18], grupo: "reintentos", ruta: CORREGIDA, conductor: 1, previa: intentos(10),
     async correr(enviar) {
       const clave = claveNueva("caso1");
       for (const n of uno_a(10)) await enviar({ quien: ["intento", n], ruta: CORREGIDA, clave, body: pedido(42, 1) });
@@ -53,15 +53,16 @@ export const CASOS = [
     medir(ps, base) {
       const reservas = cuenta(base.reservas, 1);
       const replays = ps.filter(repitio);
+      const iguales = ps.every((p) => p.cuerpo === ps[0].cuerpo);
       return resultado([
-        prueba("reservas", reservas === 1, 1, reservas),
-        prueba("respuestas", ps.filter(creo).length === 1 && replays.length === 9, ps.filter(creo).length, replays.length),
-        prueba("iguales", ps.every((p) => p.cuerpo === ps[0].cuerpo)),
+        prueba("reservas", reservas === 1, 1, 1, reservas),
+        prueba("respuestas", ps.filter(creo).length === 1 && replays.length === 9, [1, 9], ps.filter(creo).length, replays.length),
+        prueba("iguales", iguales, undefined, iguales),
       ], { reservas, primera: Math.round(duracion(ps[0])), reintento: promedio(replays.map(duracion)) }, ps[1]);
     },
   },
   {
-    id: 2, grupo: "reintentos", ruta: CORREGIDA, conductor: 2, previa: intentos(10),
+    id: 2, diapositivas: [12, 18], grupo: "reintentos", ruta: CORREGIDA, conductor: 2, previa: intentos(10),
     correr(enviar) {
       const clave = claveNueva("caso2");
       return Promise.all(uno_a(10).map((n) => enviar({ quien: ["intento", n], ruta: CORREGIDA, clave, body: pedido(42, 2) })));
@@ -71,8 +72,8 @@ export const CASOS = [
       const esperaron = ps.filter((p) => msEsperando(p) > 0);
       const primera = ps.find(creo);
       return resultado([
-        prueba("reservas", reservas === 1, 2, reservas),
-        prueba("respuestas", ps.filter(creo).length === 1 && ps.filter(repitio).length === 9, ps.filter(creo).length, ps.filter(repitio).length),
+        prueba("reservas", reservas === 1, 1, 2, reservas),
+        prueba("respuestas", ps.filter(creo).length === 1 && ps.filter(repitio).length === 9, [1, 9], ps.filter(creo).length, ps.filter(repitio).length),
       ], {
         reservas, primera: primera?.quien, esperaron: esperaron.length,
         espera: Math.max(0, ...esperaron.map(msEsperando)), enCola: ps.length - 1 - esperaron.length,
@@ -80,7 +81,7 @@ export const CASOS = [
     },
   },
   {
-    id: 3, grupo: "reintentos", ruta: CORREGIDA, conductor: 3, previa: [["original"], ["reuso"]],
+    id: 3, diapositivas: [19], grupo: "reintentos", ruta: CORREGIDA, conductor: 3, previa: [["original"], ["reuso"]],
     async correr(enviar) {
       const clave = claveNueva("caso3");
       await enviar({ quien: ["original"], ruta: CORREGIDA, clave, body: pedido(42, 3) });
@@ -88,25 +89,26 @@ export const CASOS = [
     },
     medir([original, reuso], base) {
       return resultado([
-        prueba("estados", original.status === 201 && reuso.status === 422, [original.status, reuso.status]),
-        prueba("reservas", cuenta(base.reservas, 6) === 0, 6, cuenta(base.reservas, 6)),
+        prueba("estados", original.status === 201 && reuso.status === 422, [201, 422], [original.status, reuso.status]),
+        prueba("reservas", cuenta(base.reservas, 6) === 0, 0, 6, cuenta(base.reservas, 6)),
+        prueba("reservas", cuenta(base.reservas, 3) === 1, 1, 3, cuenta(base.reservas, 3)),
       ], { status: reuso.status }, reuso);
     },
   },
   {
-    id: 4, grupo: "carreras", ruta: INGENUA, conductor: 4, previa: CLIENTES,
+    id: 4, diapositivas: [20], grupo: "carreras", ruta: INGENUA, conductor: 4, previa: CLIENTES,
     correr: (enviar) => Promise.all([101, 102].map((c) =>
       enviar({ quien: ["cliente", c], ruta: INGENUA, body: pedido(c, 4) }))),
     medir(ps, base) {
       const reservas = cuenta(base.reservasIngenuas, 4);
       return resultado([
-        prueba("reservas", reservas === 2, 4, reservas),
-        prueba("estados", ps.every((p) => p.status === 201), ps.map((p) => p.status)),
+        prueba("reservas", reservas === 2, 2, 4, reservas),
+        prueba("estados", ps.every((p) => p.status === 201), [201, 201], ps.map((p) => p.status)),
       ], { reservas }, ps[1], "bug");
     },
   },
   {
-    id: 5, grupo: "carreras", ruta: CORREGIDA, conductor: 5, previa: CLIENTES,
+    id: 5, diapositivas: [20], grupo: "carreras", ruta: CORREGIDA, conductor: 5, previa: CLIENTES,
     correr: (enviar) => Promise.all([101, 102].map((c) =>
       enviar({ quien: ["cliente", c], ruta: CORREGIDA, clave: claveNueva(`caso5-${c}`), body: pedido(c, 5) }))),
     medir(ps, base) {
@@ -114,8 +116,8 @@ export const CASOS = [
       const primera = ps.find(creo);
       const rechazada = ps.find((p) => p.status === 409);
       return resultado([
-        prueba("reservas", reservas === 1, 5, reservas),
-        prueba("estados", Boolean(primera && rechazada), ps.map((p) => p.status).sort()),
+        prueba("reservas", reservas === 1, 1, 5, reservas),
+        prueba("estados", Boolean(primera && rechazada), [201, 409], ps.map((p) => p.status).sort()),
       ], { reservas, primera: primera?.quien, rechazada: rechazada?.quien, espera: rechazada && msEsperando(rechazada) }, rechazada);
     },
   },
@@ -145,8 +147,8 @@ export const CASOS = [
       const ingenua = dobles.reduce((a, b) => a + b, 0);
       const enBase = cuenta(base.reservas, 8);
       return resultado([
-        prueba("dobles", corregida === 0, corregida, CARRERAS),
-        prueba("reservas", enBase === CARRERAS, 8, enBase),
+        prueba("dobles", corregida === 0, 0, corregida, CARRERAS),
+        prueba("reservas", enBase === CARRERAS, CARRERAS, 8, enBase),
       ], { ingenua, corregida, total: dobles.length * CARRERAS, dobles }, undefined, ingenua > 0 ? "bug" : "ok");
     },
   },
