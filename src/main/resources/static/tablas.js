@@ -7,6 +7,14 @@ const FILAS_POR_TABLA = 8;
 
 export let base = { reservas: [], reservasIngenuas: [], claves: [] };
 let filasVistas = new Set();
+let conexion = "conectando";                  // conectando, conectada o caida
+
+export function dibujarConexion(estado = conexion) {
+  conexion = estado;
+  $("conexion").className = estado;
+  $("conexion").textContent = t.conexion[estado];
+  $("api").hidden = estado !== "caida";
+}
 
 export function dibujarTablas() {
   const horario = (f) => `${f.conductor_id} ${f.fecha_hora}`;
@@ -35,19 +43,19 @@ export function dibujarTablas() {
     tabla("reservas", t.base.reservas, base.reservas, columnasReserva, (f) => f.id),
     tabla("reservas_ingenuas", t.base.reservasIngenuas, base.reservasIngenuas, columnasReserva, (f) => f.id),
     tabla("idempotency_records", t.base.claves, base.claves,
-      [["clave", "clave"], ["hash", "hash"], ["status_http", "status"]], (f) => f.clave));
+      [["clave", "clave"], ["hash", "hash"], ["estado", "estado"], ["status_http", "status"]], (f) => f.clave));
 }
 
 export async function actualizarBase() {
   try {
     const nueva = await leerBase();
-    $("api").hidden = true;
+    dibujarConexion("conectada");
     if (JSON.stringify(nueva) !== JSON.stringify(base)) {
       base = nueva;
       dibujarTablas();
     }
   } catch (e) {
-    $("api").hidden = false;
+    dibujarConexion("caida");
     throw e;
   }
 }

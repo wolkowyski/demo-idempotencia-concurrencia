@@ -9,9 +9,11 @@ export let idioma = leerIdioma();
 export let t = TEXTOS[idioma];
 export let actual = CASOS[0].id;              // id del caso, o MANUAL
 export let ejecutando = false;
-export const corridas = new Map();            // última corrida de cada caso: { peticiones, inicio, filas, resultado, elegida }
+export const corridas = new Map();            // última corrida de cada caso: { peticiones, inicio, filas, resultado, elegida, anteriores }
 
 export const corrida = () => corridas.get(actual);
+/** Las de la última corrida y, a mano, también las de los envíos anteriores. */
+export const peticionesALaVista = () => [...(corrida()?.anteriores ?? []), ...(corrida()?.peticiones ?? [])];
 export const caso = () => CASOS.find((c) => c.id === actual);
 
 export function elegirCaso(id) { actual = id; }
